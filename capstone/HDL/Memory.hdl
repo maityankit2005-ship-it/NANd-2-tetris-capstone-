@@ -1,0 +1,24 @@
+// Memory.hdl
+// Complete Hack RAM + Screen + Keyboard memory map (16-bit, 32K address space)
+// Address map:
+//   0x0000 - 0x3FFF (0..16383)     : 16K Data RAM
+//   0x4000 - 0x5FFF (16384..24575) : 8K Screen memory map
+//   0x6000          (24576)        : Keyboard memory map
+
+CHIP Memory {
+    IN in[16], load, address[15];
+    OUT out[16];
+
+    PARTS:
+    // Top 2 bits of address[13..14] select RAM (00 or 01), Screen (10), or Keyboard (11)
+    DMux4Way(in=load, sel=address[13..14], a=loadRamA, b=loadRamB, c=loadScreen, d=loadKbd);
+    Or(a=loadRamA, b=loadRamB, out=loadRam);
+
+    // 16K RAM, 8K Screen, and Keyboard chips
+    RAM16K(in=in, load=loadRam, address=address[0..13], out=ramOut);
+    Screen(in=in, load=loadScreen, address=address[0..12], out=screenOut);
+    Keyboard(out=kbdOut);
+
+    // Route the selected chip's output to out[16]
+    Mux4Way16(a=ramOut, b=ramOut, c=screenOut, d=kbdOut, sel=address[13..14], out=out);
+}

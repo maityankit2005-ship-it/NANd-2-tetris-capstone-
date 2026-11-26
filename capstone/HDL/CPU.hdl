@@ -1,0 +1,60 @@
+// CPU.hdl
+// The Hack Central Processing Unit (16-bit)
+// Decodes and executes Hack machine instructions (A-instructions and C-instructions).
+
+CHIP CPU {
+    IN  inM[16],         // M value input (M = contents of RAM[A])
+        instruction[16], // Instruction for execution
+        reset;           // Signals whether to restart the current program (1) or continue (0)
+
+    OUT outM[16],        // M value output
+        writeM,          // Write to M?
+        addressM[15],    // Address in data memory (of M)
+        pc[15];          // Address of next instruction
+
+    PARTS:
+    // Decode instruction type: bit 15 = 0 -> A-instruction, bit 15 = 1 -> C-instruction
+    Not(in=instruction[15], out=isAInst);
+
+    // A-Register input: instruction value (if A-inst) or ALU output (if C-inst)
+    Mux16(a=instruction, b=aluOut, sel=instruction[15], out=aRegIn);
+
+    // Load A-Register if A-instruction OR (C-instruction AND d1 bit instruction[5])
+    And(a=instruction[15], b=instruction[5], out=loadAFromC);
+    Or(a=isAInst, b=loadAFromC, out=loadA);
+    ARegister(in=aRegIn, load=loadA, out=aRegOut, out[0..14]=addressM);
+
+    // Load D-Register if C-instruction AND d2 bit instruction[4]
+    And(a=instruction[15], b=instruction[4], out=loadD);
+    DRegister(in=aluOut, load=loadD, out=dRegOut);
+
+    // Select ALU y-input: A-register (a=0) or inM (a=1) using instruction[12]
+    Mux16(a=aRegOut, b=inM, sel=instruction[12], out=aluY);
+
+    // ALU computes function specified by c1..c6 (instruction[11..6])
+    ALU(x=dRegOut, y=aluY,
+        zx=instruction[11], nx=instruction[10],
+        zy=instruction[9],  ny=instruction[8],
+        f=instruction[7],   no=instruction[6],
+        out=aluOut, out=outM, zr=zr, ng=ng);
+
+    // Write to Memory (M) if C-instruction AND d3 bit instruction[3]
+    And(a=instruction[15], b=instruction[3], out=writeM);
+
+    // Jump logic for Program Counter (j1=instruction[2], j2=instruction[1], j3=instruction[0])
+    Or(a=zr, b=ng, out=zrOrNg);
+    Not(in=zrOrNg, out=pos);              // pos = 1 when ALU output > 0
+
+    And(a=instruction[2], b=ng, out=jlt); // Jump if < 0
+    And(a=instruction[1], b=zr, out=jeq); // Jump if == 0
+    And(a=instruction[0], b=pos, out=jgt);// Jump if > 0
+
+    Or(a=jlt, b=jeq, out=jle);
+    Or(a=jle, b=jgt, out=jumpCond);
+
+    // Only jump on C-instructions
+    And(a=instruction[15], b=jumpCond, out=loadPC);
+
+    // Program Counter: reset -> 0, jump -> A, otherwise increment
+    PC(in=aRegOut, load=loadPC, inc=true, reset=reset, out[0..14]=pc);
+}
